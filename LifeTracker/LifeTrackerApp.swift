@@ -15,25 +15,13 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 struct LifeTrackerApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @StateObject private var authService = AuthenticationService()
-    
-    var sharedModelContainer: ModelContainer = {
-        let schema = Schema([
-            Event.self,
-        ])
-        let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
-
-        do {
-            return try ModelContainer(for: schema, configurations: [modelConfiguration])
-        } catch {
-            fatalError("Could not create ModelContainer: \(error)")
-        }
-    }()
+    @StateObject private var firestoreService = FirestoreService()
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(authService)
+                .environmentObject(firestoreService)
         }
-        .modelContainer(sharedModelContainer)
     }
 }

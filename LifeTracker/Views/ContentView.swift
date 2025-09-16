@@ -1,17 +1,25 @@
 import SwiftUI
-import SwiftData
 
 struct ContentView: View {
-    @Environment(\.modelContext) private var modelContext
     @EnvironmentObject var authService: AuthenticationService
-    @Query(sort: \Event.lastExecutedDate, order: .reverse) private var events: [Event]
+    @EnvironmentObject var firestoreService: FirestoreService
     @State private var showingAddEvent = false
     @State private var showingProfile = false
     
     var body: some View {
         NavigationView {
             List {
-                if events.isEmpty {
+                if firestoreService.isLoading {
+                    VStack(spacing: 16) {
+                        ProgressView()
+                        Text("データを読み込み中...")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 60)
+                    .listRowSeparator(.hidden)
+                } else if firestoreService.events.isEmpty {
                     VStack(spacing: 16) {
                         Image(systemName: "clock.arrow.circlepath")
                             .font(.system(size: 50))
@@ -30,16 +38,20 @@ struct ContentView: View {
                     .padding(.vertical, 60)
                     .listRowSeparator(.hidden)
                 } else {
-                    ForEach(events) { event in
-                        EventRowView(event: event)
+                    ForEach(firestoreService.events) { event in
+                        FirestoreEventRowView(event: event)
                             .swipeActions(edge: .trailing) {
                                 Button("削除", role: .destructive) {
-                                    deleteEvent(event)
+                                    Task {
+                                        await firestoreService.deleteEvent(event)
+                                    }
                                 }
                             }
                             .swipeActions(edge: .leading) {
                                 Button("実行") {
-                                    markEventAsExecuted(event)
+                                    Task {
+                                        await firestoreService.markEventAsExecuted(event)
+                                    }
                                 }
                                 .tint(.green)
                             }
@@ -65,26 +77,36 @@ struct ContentView: View {
                 }
             }
             .sheet(isPresented: $showingAddEvent) {
-                AddEventView()
+                FirestoreAddEventView()
             }
             .sheet(isPresented: $showingProfile) {
                 ProfileView()
             }
+            .alert("エラー", isPresented: .constant(!firestoreService.errorMessage.isEmpty)) {
+                Button("OK") {
+                    firestoreService.clearError()
+                }
+            } message: {
+                Text(firestoreService.errorMessage)
+            }
+            .onAppear {
+                if let userId = authService.user?.uid {
+                    firestoreService.setupEventListener(for: userId)
+                }
+            }
+            .onChange(of: authService.user?.uid) { oldValue, newValue in
+                if let userId = newValue {
+                    firestoreService.setupEventListener(for: userId)
+                } else {
+                    firestoreService.stopListening()
+                }
+            }
         }
-    }
-    
-    private func markEventAsExecuted(_ event: Event) {
-        event.lastExecutedDate = Date()
-        try? modelContext.save()
-    }
-    
-    private func deleteEvent(_ event: Event) {
-        modelContext.delete(event)
-        try? modelContext.save()
     }
 }
 
 #Preview {
     ContentView()
-        .modelContainer(for: Event.self, inMemory: true)
+        .environmentObject(AuthenticationService())
+        .environmentObject(FirestoreService())
 }
