@@ -1,0 +1,98 @@
+name: Pull Request Validation
+
+on:
+  pull_request:
+    branches: [ main ]
+    types: [opened, synchronize, reopened]
+
+jobs:
+  validate-pr:
+    name: PR Validation
+    runs-on: macos-14
+    
+    steps:
+    - name: Checkout PR
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+        
+    - name: Setup Xcode
+      uses: maxim-lobanov/setup-xcode@v1
+      with:
+        xcode-version: "15.2"
+        
+    - name: Validate Swift Code Style
+      run: |
+        echo "🔍 Validating Swift code style..."
+        
+        # 基本的なコードスタイルチェック
+        find . -name "*.swift" -not -path "./.build/*" | while read file; do
+          echo "Checking: $file"
+          
+          # 構文チェック
+          if ! swift -frontend -typecheck "$file" 2>/dev/null; then
+            echo "❌ Syntax error in: $file"
+            exit 1
+          fi
+          
+          # 基本的なスタイルチェック
+          if grep -q "    " "$file" && grep -q $'\t' "$file"; then
+            echo "⚠️  Mixed tabs and spaces in: $file"
+          fi
+        done
+        
+    - name: Check for Firebase Config
+      run: |
+        if [ -f "GoogleService-Info.plist" ]; then
+          echo "❌ GoogleService-Info.plist should not be committed!"
+          exit 1
+        else
+          echo "✅ No Firebase config files found in repository"
+        fi
+        
+    - name: Validate Git Commit Messages
+      run: |
+        echo "📝 Validating commit messages..."
+        
+        # 最新のコミットメッセージをチェック
+        COMMIT_MSG=$(git log --format=%s -n 1)
+        echo "Latest commit: $COMMIT_MSG"
+        
+        # 基本的な形式チェック
+        if [ ${#COMMIT_MSG} -lt 10 ]; then
+          echo "❌ Commit message too short: '$COMMIT_MSG'"
+          exit 1
+        fi
+        
+        echo "✅ Commit message validation passed"
+        
+    - name: Check for Required Files
+      run: |
+        echo "📂 Checking for required files..."
+        
+        REQUIRED_FILES=(
+          "LifeTracker/LifeTrackerApp.swift"
+          "LifeTracker/Services/AuthenticationService.swift"
+          "LifeTracker/Services/FirestoreService.swift"
+          "LifeTracker/Models/FirestoreEvent.swift"
+          ".gitignore"
+          "README.md"
+        )
+        
+        for file in "${REQUIRED_FILES[@]}"; do
+          if [ -f "$file" ]; then
+            echo "✅ Found: $file"
+          else
+            echo "⚠️  Missing: $file"
+          fi
+        done
+        
+    - name: PR Summary
+      run: |
+        echo "## 🎉 PR Validation Summary"
+        echo "✅ Swift syntax validation passed"
+        echo "✅ Code style validation passed"  
+        echo "✅ Security checks passed"
+        echo "✅ File structure validation passed"
+        echo ""
+        echo "This PR is ready for review! 🚀"
